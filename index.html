@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="키즈 카메라의 색반전(네거티브) 필터와 다양한 레트로 효과로 실시간 사진·영상을 촬영하고 바로 다운로드할 수 있는 웹 카메라 앱" />
+  <meta name="theme-color" content="#090a0c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="네거티브캠" />
+  <title>네거티브 캠 — 색반전 사진·영상 카메라</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="app" class="app">
+    <!-- Top Floating Bar -->
+    <header class="top-bar">
+      <div class="top-left">
+        <div class="brand-badge" aria-label="네거티브 캠">
+          <span class="status-dot" id="camera-status-dot"></span>
+          <h1 class="brand-title">네거티브 캠</h1>
+        </div>
+        <div class="rec-indicator hidden" id="rec-indicator" aria-live="polite">
+          <span class="rec-dot"></span>
+          <span id="rec-timer">00:00</span>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button type="button" class="icon-btn active" id="btn-autodownload" title="촬영 후 자동 다운로드" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span class="btn-label">자동저장</span>
+        </button>
+
+        <button type="button" class="icon-btn active" id="btn-timestamp" title="레트로 날짜 표시" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <polyline points="12 6 12 12 16 14"/>
+          </svg>
+          <span class="btn-label">날짜</span>
+        </button>
+
+        <button type="button" class="icon-btn" id="btn-mic" title="영상 녹음 마이크 켜기/끄기" aria-pressed="true">
+          <svg id="icon-mic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+            <line x1="12" y1="19" x2="12" y2="23"/>
+            <line x1="8" y1="23" x2="16" y2="23"/>
+          </svg>
+          <svg id="icon-mic-off" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="1" y1="1" x2="23" y2="23"/>
+            <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/>
+            <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/>
+            <line x1="12" y1="19" x2="12" y2="23"/>
+            <line x1="8" y1="23" x2="16" y2="23"/>
+          </svg>
+        </button>
+
+        <button type="button" class="icon-btn" id="btn-mirror" title="좌우 반전" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v18"/>
+            <path d="M8 7l-5 5 5 5V7z"/>
+            <path d="M16 7l5 5-5 5V7z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Viewfinder Stage -->
+    <main class="viewfinder" id="viewfinder">
+      <video id="camera-video" playsinline autoplay muted></video>
+      <canvas id="output-canvas" aria-label="실시간 필터 카메라 화면"></canvas>
+
+      <div class="flash-overlay" id="flash-overlay" aria-hidden="true"></div>
+
+      <!-- Filter Active Toast -->
+      <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+      <!-- Camera Start / Permission / Fallback Overlay -->
+      <div class="state-overlay" id="state-overlay">
+        <div class="state-card">
+          <div class="state-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+              <circle cx="12" cy="13" r="4"/>
+            </svg>
+          </div>
+          <h2 id="state-title">카메라를 준비하는 중...</h2>
+          <p id="state-desc">브라우저에서 카메라 권한 요청이 뜨면 <strong>허용</strong>을 눌러주세요.</p>
+          <div class="state-actions">
+            <button type="button" class="primary-btn" id="btn-start-camera">카메라 시작하기</button>
+            <label class="secondary-btn" for="input-test-media">
+              사진 파일로 체험하기
+              <input type="file" id="input-test-media" accept="image/*" hidden />
+            </label>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Controls -->
+    <footer class="controls">
+      <!-- Intensity Slider -->
+      <div class="intensity-row" id="intensity-row">
+        <span class="intensity-label">효과 강도</span>
+        <input type="range" id="intensity-slider" min="0" max="100" value="100" aria-label="필터 강도" />
+        <span class="intensity-value" id="intensity-value">100%</span>
+      </div>
+
+      <!-- Filter Strip -->
+      <div class="filter-strip" id="filter-strip" role="radiogroup" aria-label="카메라 필터 선택">
+        <!-- Populated by app.js -->
+      </div>
+
+      <!-- Mode Toggle -->
+      <div class="mode-switch" role="tablist" aria-label="촬영 모드">
+        <button type="button" class="mode-btn active" id="mode-photo" role="tab" aria-selected="true" data-mode="photo">사진</button>
+        <button type="button" class="mode-btn" id="mode-video" role="tab" aria-selected="false" data-mode="video">영상</button>
+      </div>
+
+      <!-- Shutter Bar -->
+      <div class="shutter-bar">
+        <button type="button" class="gallery-thumb-btn" id="btn-gallery" title="촬영한 사진·영상 보기" aria-label="촬영 보관함 열기">
+          <img id="gallery-thumb-img" class="hidden" alt="최근 촬영 썸네일" />
+          <svg id="gallery-thumb-placeholder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="3"/>
+            <circle cx="8.5" cy="8.5" r="1.5"/>
+            <polyline points="21 15 16 10 5 21"/>
+          </svg>
+          <span class="gallery-count hidden" id="gallery-count">0</span>
+        </button>
+
+        <button type="button" class="shutter-btn" id="btn-shutter" aria-label="촬영하기">
+          <span class="shutter-inner"></span>
+        </button>
+
+        <button type="button" class="switch-cam-btn" id="btn-switch-cam" title="전면/후면 카메라 전환" aria-label="카메라 전환">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>
+            <path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/>
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M18 22l-3-3 3-3"/>
+            <path d="M6 2l3 3-3 3"/>
+          </svg>
+        </button>
+      </div>
+    </footer>
+
+    <!-- Gallery Drawer Modal -->
+    <div class="gallery-modal hidden" id="gallery-modal" role="dialog" aria-modal="true" aria-labelledby="gallery-title">
+      <div class="gallery-backdrop" id="gallery-backdrop"></div>
+      <div class="gallery-sheet">
+        <div class="gallery-header">
+          <div>
+            <h2 id="gallery-title">촬영 보관함</h2>
+            <p class="gallery-subtitle">이 화면을 닫기 전까지 다시 보거나 저장할 수 있어요</p>
+          </div>
+          <button type="button" class="close-btn" id="btn-close-gallery" aria-label="보관함 닫기">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="gallery-grid" id="gallery-grid">
+          <div class="gallery-empty" id="gallery-empty">
+            <p>아직 촬영한 사진이나 영상이 없습니다.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Fullscreen Media Preview Modal -->
+    <div class="preview-modal hidden" id="preview-modal" role="dialog" aria-modal="true" aria-label="미디어 미리보기">
+      <div class="preview-topbar">
+        <span id="preview-meta"></span>
+        <button type="button" class="close-btn" id="btn-close-preview" aria-label="미리보기 닫기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="preview-body" id="preview-body"></div>
+      <div class="preview-actions">
+        <button type="button" class="secondary-btn" id="btn-preview-delete">삭제</button>
+        <button type="button" class="secondary-btn hidden" id="btn-preview-share">공유</button>
+        <button type="button" class="primary-btn" id="btn-preview-download">다운로드</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./filters.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

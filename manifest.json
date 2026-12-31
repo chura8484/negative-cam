@@ -1,0 +1,18 @@
+{
+  "name": "네거티브 캠 (Negative Cam)",
+  "short_name": "네거티브캠",
+  "description": "색반전(네거티브) 및 레트로 필터로 사진과 영상을 촬영하고 바로 다운로드하는 웹 카메라 앱",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090a0c",
+  "theme_color": "#090a0c",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
