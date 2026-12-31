@@ -431,20 +431,15 @@ body {
   gap: 8px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 2px 4px;
-  max-width: 680px;
+  padding: 2px 12px;
+  max-width: 960px;
   width: 100%;
   margin: 0 auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .filter-strip::-webkit-scrollbar {
   display: none;
-}
-
-@media (min-width: 640px) {
-  .filter-strip {
-    justify-content: center;
-  }
 }
 
 .filter-chip {
