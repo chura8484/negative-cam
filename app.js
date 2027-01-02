@@ -654,23 +654,26 @@
     mirrorEnabled = !mirrorEnabled;
     btnMirror.classList.toggle("active", mirrorEnabled);
     btnMirror.setAttribute("aria-pressed", String(mirrorEnabled));
+    showToast(mirrorEnabled ? "좌우 반전 켜짐" : "좌우 반전 꺼짐");
   });
 
-  btnFilterToggle.addEventListener("click", () => {
-    if (activeFilter.id === "original") {
-      activeFilter = FILTERS[0];
-      filterEnabled = true;
-      document.querySelectorAll(".filter-chip").forEach((el) => {
-        const isActive = el.dataset.filterId === activeFilter.id;
-        el.classList.toggle("active", isActive);
-        el.setAttribute("aria-checked", String(isActive));
-      });
-    } else {
-      filterEnabled = !filterEnabled;
-    }
-    syncFilterToggleUI();
-    showToast(filterEnabled ? `${activeFilter.name} 필터 켜짐` : "필터 꺼짐 (원본)");
-  });
+  if (btnFilterToggle) {
+    btnFilterToggle.addEventListener("click", () => {
+      if (activeFilter.id === "original") {
+        activeFilter = FILTERS[0];
+        filterEnabled = true;
+        document.querySelectorAll(".filter-chip").forEach((el) => {
+          const isActive = el.dataset.filterId === activeFilter.id;
+          el.classList.toggle("active", isActive);
+          el.setAttribute("aria-checked", String(isActive));
+        });
+      } else {
+        filterEnabled = !filterEnabled;
+      }
+      syncFilterToggleUI();
+      showToast(filterEnabled ? `${activeFilter.name} 필터 켜짐` : "필터 꺼짐 (원본)");
+    });
+  }
 
   function setMode(mode) {
     if (isRecording) stopRecording();
