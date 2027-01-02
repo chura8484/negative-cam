@@ -426,6 +426,104 @@ body {
   background: var(--accent-ink);
 }
 
+/* Failure Threshold / Size Warning Banner */
+.warning-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: rgba(255, 149, 0, 0.16);
+  border: 1px solid rgba(255, 179, 64, 0.45);
+  color: #ffd58a;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  word-break: keep-all;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.warning-reset-btn {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 213, 138, 0.45);
+  background: rgba(0, 0, 0, 0.25);
+  color: #ffd58a;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Video Export Progress Bar */
+.export-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.export-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 82px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+#export-percent {
+  font-family: "Share Tech Mono", monospace;
+  font-size: 13px;
+  color: var(--accent);
+}
+
+.export-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.export-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.15s linear;
+}
+
+.export-cancel-btn {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 69, 58, 0.5);
+  background: rgba(255, 69, 58, 0.18);
+  color: #ff8e88;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 /* Uploaded Video Playback Bar */
 .video-bar {
   display: flex;
@@ -679,7 +777,37 @@ body {
   height: 100%;
   border-radius: 50%;
   background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   transition: border-radius 0.18s ease, transform 0.18s ease, background 0.18s ease;
+}
+
+.shutter-download-icon {
+  width: 28px;
+  height: 28px;
+  color: var(--accent-ink);
+  display: none;
+}
+
+.shutter-btn.download-mode {
+  border-color: var(--accent);
+}
+
+.shutter-btn.download-mode .shutter-inner {
+  background: var(--accent);
+}
+
+.shutter-btn.download-mode .shutter-download-icon {
+  display: block;
+}
+
+.shutter-btn.download-mode.recording {
+  border-color: var(--rec);
+}
+
+.shutter-btn.download-mode.recording .shutter-download-icon {
+  display: none;
 }
 
 .shutter-btn.video-mode .shutter-inner {

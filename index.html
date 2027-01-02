@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=4" />
+  <link rel="stylesheet" href="./style.css?v=6" />
 </head>
 <body>
   <div id="app" class="app">
@@ -111,6 +111,24 @@
 
     <!-- Bottom Controls -->
     <footer class="controls">
+      <!-- Failure Threshold / Size Warning Banner -->
+      <div class="warning-banner hidden" id="video-warning-banner" role="alert">
+        <span id="video-warning-text"></span>
+        <button type="button" class="warning-reset-btn" id="btn-reset-history">초기화</button>
+      </div>
+
+      <!-- Video Export Progress Bar -->
+      <div class="export-bar hidden" id="video-export-bar" aria-live="polite">
+        <div class="export-info">
+          <span id="export-status">필터 변환 중...</span>
+          <span id="export-percent">0%</span>
+        </div>
+        <div class="export-track">
+          <div class="export-fill" id="export-fill"></div>
+        </div>
+        <button type="button" class="export-cancel-btn" id="btn-cancel-export">취소</button>
+      </div>
+
       <!-- Uploaded Video Playback Bar -->
       <div class="video-bar hidden" id="video-bar">
         <button type="button" class="video-play-btn" id="btn-video-play" aria-label="영상 재생/일시정지">
@@ -158,12 +176,12 @@
       </div>
 
       <!-- Mode Toggle -->
-      <div class="mode-switch" role="tablist" aria-label="촬영 모드">
+      <div class="mode-switch" id="mode-switch" role="tablist" aria-label="촬영 모드">
         <button type="button" class="mode-btn active" id="mode-photo" role="tab" aria-selected="true" data-mode="photo">사진</button>
         <button type="button" class="mode-btn" id="mode-video" role="tab" aria-selected="false" data-mode="video">영상</button>
       </div>
 
-      <!-- Shutter Bar -->
+      <!-- Shutter / Download Bar -->
       <div class="shutter-bar">
         <button type="button" class="gallery-thumb-btn" id="btn-gallery" title="촬영한 사진·영상 보기" aria-label="촬영 보관함 열기">
           <img id="gallery-thumb-img" class="hidden" alt="최근 촬영 썸네일" />
@@ -176,7 +194,13 @@
         </button>
 
         <button type="button" class="shutter-btn" id="btn-shutter" aria-label="촬영하기">
-          <span class="shutter-inner"></span>
+          <span class="shutter-inner">
+            <svg class="shutter-download-icon" id="shutter-download-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+          </span>
         </button>
 
         <button type="button" class="switch-cam-btn" id="btn-switch-cam" title="전면/후면 카메라 전환" aria-label="카메라 전환">
@@ -236,7 +260,7 @@
     </div>
   </div>
 
-  <script src="./filters.js?v=5"></script>
-  <script src="./app.js?v=5"></script>
+  <script src="./filters.js?v=6"></script>
+  <script src="./app.js?v=6"></script>
 </body>
 </html>

@@ -17,6 +17,16 @@
   const inputUploadMedia = document.getElementById("input-upload-media");
   const btnReturnCamera = document.getElementById("btn-return-camera");
 
+  const videoWarningBanner = document.getElementById("video-warning-banner");
+  const videoWarningText = document.getElementById("video-warning-text");
+  const btnResetHistory = document.getElementById("btn-reset-history");
+
+  const videoExportBar = document.getElementById("video-export-bar");
+  const exportStatus = document.getElementById("export-status");
+  const exportPercent = document.getElementById("export-percent");
+  const exportFill = document.getElementById("export-fill");
+  const btnCancelExport = document.getElementById("btn-cancel-export");
+
   const videoBar = document.getElementById("video-bar");
   const btnVideoPlay = document.getElementById("btn-video-play");
   const iconVidPlay = document.getElementById("icon-vid-play");
@@ -39,6 +49,7 @@
   const filterToggleLabel = document.getElementById("filter-toggle-label");
   const filterStrip = document.getElementById("filter-strip");
 
+  const modeSwitch = document.getElementById("mode-switch");
   const modePhotoBtn = document.getElementById("mode-photo");
   const modeVideoBtn = document.getElementById("mode-video");
   const btnShutter = document.getElementById("btn-shutter");
@@ -82,6 +93,9 @@
   let filterEnabled = true;
   let saveCounter = 0;
 
+  let loadedVideoMeta = null; // { sizeMB, durationSec, width, height }
+  let exportCanceled = false;
+
   let mediaRecorder = null;
   let recordedChunks = [];
   let isRecording = false;
@@ -91,6 +105,148 @@
   let galleryItems = []; // { id, type, url, blob, filename, filterName, createdAt, durationText }
   let activePreviewId = null;
   let toastTimeout = null;
+
+  const EXPORT_HISTORY_KEY = "negativeCam_exportHistory_v1";
+
+  function loadExportHistory() {
+    try {
+      const raw = localStorage.getItem(EXPORT_HISTORY_KEY);
+      if (!raw) {
+        return { pending: null, minFailedSizeMB: null, minFailedDurationSec: null, failCount: 0 };
+      }
+      const parsed = JSON.parse(raw);
+      return {
+        pending: parsed.pending || null,
+        minFailedSizeMB: typeof parsed.minFailedSizeMB === "number" ? parsed.minFailedSizeMB : null,
+        minFailedDurationSec:
+          typeof parsed.minFailedDurationSec === "number" ? parsed.minFailedDurationSec : null,
+        failCount: typeof parsed.failCount === "number" ? parsed.failCount : 0,
+      };
+    } catch {
+      return { pending: null, minFailedSizeMB: null, minFailedDurationSec: null, failCount: 0 };
+    }
+  }
+
+  function saveExportHistory(history) {
+    try {
+      localStorage.setItem(EXPORT_HISTORY_KEY, JSON.stringify(history));
+    } catch {
+      // Ignore storage quota/privacy mode errors
+    }
+  }
+
+  function recordExportFailure(meta) {
+    if (!meta) return;
+    const history = loadExportHistory();
+    if (typeof meta.sizeMB === "number" && meta.sizeMB > 0) {
+      history.minFailedSizeMB =
+        history.minFailedSizeMB === null
+          ? meta.sizeMB
+          : Math.min(history.minFailedSizeMB, meta.sizeMB);
+    }
+    if (typeof meta.durationSec === "number" && meta.durationSec > 0) {
+      history.minFailedDurationSec =
+        history.minFailedDurationSec === null
+          ? meta.durationSec
+          : Math.min(history.minFailedDurationSec, meta.durationSec);
+    }
+    history.failCount += 1;
+    history.pending = null;
+    saveExportHistory(history);
+    updateVideoWarningBanner();
+  }
+
+  function startPendingExport(meta) {
+    if (!meta) return;
+    const history = loadExportHistory();
+    history.pending = {
+      sizeMB: meta.sizeMB,
+      durationSec: meta.durationSec,
+      width: meta.width,
+      height: meta.height,
+      startedAt: Date.now(),
+    };
+    saveExportHistory(history);
+  }
+
+  function clearPendingExport() {
+    const history = loadExportHistory();
+    if (!history.pending) return;
+    history.pending = null;
+    saveExportHistory(history);
+  }
+
+  function formatSizeMB(mb) {
+    if (typeof mb !== "number" || !Number.isFinite(mb)) return "-";
+    return mb < 10 ? `${mb.toFixed(1)}MB` : `${Math.round(mb)}MB`;
+  }
+
+  function updateVideoWarningBanner() {
+    if (!videoWarningBanner || !videoWarningText) return;
+    if (!isVideoLoaded || !loadedVideoMeta) {
+      videoWarningBanner.classList.add("hidden");
+      return;
+    }
+
+    const history = loadExportHistory();
+    const curSize = formatSizeMB(loadedVideoMeta.sizeMB);
+    const curDur = formatDuration((loadedVideoMeta.durationSec || 0) * 1000);
+
+    if (history.failCount > 0) {
+      const minSize = history.minFailedSizeMB;
+      const minDur = history.minFailedDurationSec;
+      const minParts = [];
+      if (minDur !== null) minParts.push(formatDuration(minDur * 1000));
+      if (minSize !== null) minParts.push(formatSizeMB(minSize));
+      const minText = minParts.join(" / ");
+
+      const exceedsSize = minSize !== null && loadedVideoMeta.sizeMB >= minSize;
+      const exceedsDur =
+        minDur !== null &&
+        loadedVideoMeta.durationSec > 0 &&
+        loadedVideoMeta.durationSec >= minDur;
+
+      if (exceedsSize || exceedsDur) {
+        videoWarningText.textContent = `이전 실패 최저 기준: ${minText} (현재 ${curDur} / ${curSize}) — 중단될 수 있어요`;
+      } else {
+        videoWarningText.textContent = `이 기기 실패 최저 기준: ${minText} (현재 ${curDur} / ${curSize})`;
+      }
+      btnResetHistory.classList.remove("hidden");
+      videoWarningBanner.classList.remove("hidden");
+      return;
+    }
+
+    // Default safe-zone heads-up for LG V30 (4GB RAM) before any failures occur
+    if (loadedVideoMeta.sizeMB >= 80 || loadedVideoMeta.durationSec >= 90) {
+      videoWarningText.textContent = `현재 영상 ${curDur} / ${curSize} — 90초·80MB 초과는 메모리에 따라 중단될 수 있어요`;
+      btnResetHistory.classList.add("hidden");
+      videoWarningBanner.classList.remove("hidden");
+      return;
+    }
+
+    videoWarningBanner.classList.add("hidden");
+  }
+
+  function syncShutterModeUI() {
+    const isFileLoaded = Boolean(sampleImage || isVideoLoaded);
+    btnShutter.classList.toggle("download-mode", isFileLoaded);
+    if (modeSwitch) {
+      modeSwitch.classList.toggle("hidden", isFileLoaded);
+    }
+    if (isFileLoaded) {
+      btnShutter.classList.remove("video-mode");
+      btnShutter.setAttribute(
+        "aria-label",
+        isRecording ? "변환 중지" : "필터 적용 후 다운로드"
+      );
+    } else {
+      btnShutter.classList.toggle("video-mode", captureMode === "video");
+      btnShutter.setAttribute(
+        "aria-label",
+        captureMode === "video" ? "영상 녹화 시작/중지" : "사진 촬영"
+      );
+    }
+  }
 
   // Helpers
   function showToast(message) {
@@ -292,6 +448,7 @@
   function clearSampleMedia() {
     sampleImage = null;
     isVideoLoaded = false;
+    loadedVideoMeta = null;
     sampleVideo.pause();
     sampleVideo.removeAttribute("src");
     sampleVideo.load();
@@ -301,6 +458,9 @@
     }
     videoBar.classList.add("hidden");
     btnReturnCamera.classList.add("hidden");
+    if (videoWarningBanner) videoWarningBanner.classList.add("hidden");
+    if (videoExportBar) videoExportBar.classList.add("hidden");
+    syncShutterModeUI();
   }
 
   function syncVideoPlayUI() {
@@ -496,6 +656,14 @@
     return "";
   }
 
+  function setExportProgress(pct, statusText) {
+    if (!videoExportBar) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    exportPercent.textContent = `${clamped}%`;
+    exportFill.style.width = `${clamped}%`;
+    if (statusText) exportStatus.textContent = statusText;
+  }
+
   function startRecording() {
     if (!stream && !sampleImage && !isVideoLoaded) {
       showToast("먼저 카메라를 시작하거나 파일을 열어주세요");
@@ -503,15 +671,19 @@
     }
     const targetCanvas = isVideoLoaded || sampleImage ? exportCanvas : outputCanvas;
     if (!window.MediaRecorder || typeof targetCanvas.captureStream !== "function") {
-      showToast("이 브라우저는 영상 녹화를 지원하지 않습니다");
+      if (isVideoLoaded && loadedVideoMeta) recordExportFailure(loadedVideoMeta);
+      showToast("이 브라우저는 영상 변환을 지원하지 않습니다");
       return;
     }
 
     const canvasStream = targetCanvas.captureStream(30);
     const combinedTracks = [...canvasStream.getVideoTracks()];
+    const exportingFile = isVideoLoaded;
+    const exportMeta = exportingFile && loadedVideoMeta ? { ...loadedVideoMeta } : null;
+    exportCanceled = false;
 
-    if (isVideoLoaded) {
-      // Restart loaded video from beginning and stop automatically when it ends
+    if (exportingFile) {
+      startPendingExport(exportMeta);
       sampleVideo.loop = false;
       sampleVideo.currentTime = 0;
       const vidCapture =
@@ -529,12 +701,17 @@
       }
       sampleVideo.onended = () => {
         if (isRecording) {
-          stopRecording();
+          setExportProgress(100, "저장 중...");
+          stopRecording(false);
         }
       };
       sampleVideo.play().catch(() => {});
       syncVideoPlayUI();
-      showToast("영상 처음부터 필터를 입혀 저장합니다");
+      if (videoExportBar) {
+        videoExportBar.classList.remove("hidden");
+        setExportProgress(0, "필터 변환 중...");
+      }
+      if (videoBar) videoBar.classList.add("hidden");
     } else if (stream && micEnabled) {
       stream.getAudioTracks().forEach((track) => {
         if (track.enabled && track.readyState === "live") {
@@ -545,32 +722,69 @@
 
     const recordStream = new MediaStream(combinedTracks);
     const mimeType = getSupportedMimeType();
-    const options = mimeType ? { mimeType, videoBitsPerSecond: 4_000_000 } : {};
+    const options = mimeType ? { mimeType, videoBitsPerSecond: 3_500_000 } : {};
 
     try {
       mediaRecorder = new MediaRecorder(recordStream, options);
     } catch (err) {
       console.warn("MediaRecorder init failed:", err);
-      if (isVideoLoaded) {
+      if (exportingFile) {
         sampleVideo.loop = true;
         sampleVideo.onended = null;
+        if (videoExportBar) videoExportBar.classList.add("hidden");
+        if (videoBar) videoBar.classList.remove("hidden");
+        recordExportFailure(exportMeta);
       }
-      showToast("영상 녹화를 시작할 수 없습니다");
+      showToast("영상 변환을 시작할 수 없습니다");
       return;
     }
 
     recordedChunks = [];
+    let recorderErrored = false;
+
     mediaRecorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) {
         recordedChunks.push(e.data);
       }
     };
 
+    mediaRecorder.onerror = (err) => {
+      console.warn("MediaRecorder error:", err);
+      recorderErrored = true;
+      if (exportingFile) {
+        recordExportFailure(exportMeta);
+      }
+      showToast("영상 변환 중 오류가 발생했습니다");
+      if (isRecording) stopRecording(true);
+    };
+
     mediaRecorder.onstop = () => {
-      if (isVideoLoaded) {
+      if (exportingFile) {
         sampleVideo.loop = true;
         sampleVideo.onended = null;
+        if (videoExportBar) videoExportBar.classList.add("hidden");
+        if (videoBar) videoBar.classList.remove("hidden");
       }
+      syncShutterModeUI();
+
+      if (exportCanceled) {
+        clearPendingExport();
+        showToast("영상 변환을 취소했습니다");
+        return;
+      }
+
+      if (recorderErrored || recordedChunks.length === 0) {
+        if (exportingFile && !recorderErrored) {
+          recordExportFailure(exportMeta);
+        }
+        showToast("영상 저장에 실패했습니다 (기록됨)");
+        return;
+      }
+
+      if (exportingFile) {
+        clearPendingExport();
+      }
+
       const actualMime = mediaRecorder.mimeType || mimeType || "video/webm";
       const ext = actualMime.includes("mp4") ? "mp4" : "webm";
       const blob = new Blob(recordedChunks, { type: actualMime });
@@ -589,9 +803,9 @@
         durationText,
       });
 
-      if (autoDownload) {
+      if (exportingFile || autoDownload) {
         triggerDownload(url, filename);
-        showToast("영상이 자동으로 다운로드됩니다");
+        showToast("필터 영상 다운로드를 시작했습니다");
       } else {
         showToast("영상이 보관함에 저장되었습니다");
       }
@@ -603,15 +817,21 @@
     btnShutter.classList.add("recording");
     recIndicator.classList.remove("hidden");
     recTimer.textContent = "00:00";
+    syncShutterModeUI();
 
     clearInterval(recordTimerInterval);
     recordTimerInterval = setInterval(() => {
       recTimer.textContent = formatDuration(Date.now() - recordStartTime);
-    }, 500);
+      if (exportingFile && sampleVideo.duration > 0) {
+        const pct = (sampleVideo.currentTime / sampleVideo.duration) * 100;
+        setExportProgress(pct, "필터 변환 중...");
+      }
+    }, 250);
   }
 
-  function stopRecording() {
+  function stopRecording(canceled = false) {
     if (!isRecording || !mediaRecorder) return;
+    exportCanceled = Boolean(canceled);
     isRecording = false;
     clearInterval(recordTimerInterval);
     btnShutter.classList.remove("recording");
@@ -619,7 +839,10 @@
     if (isVideoLoaded) {
       sampleVideo.loop = true;
       sampleVideo.onended = null;
+      if (canceled) sampleVideo.pause();
+      syncVideoPlayUI();
     }
+    syncShutterModeUI();
     if (mediaRecorder.state !== "inactive") {
       mediaRecorder.stop();
     }
@@ -726,7 +949,7 @@
 
   function handleMediaFile(file) {
     if (!file) return;
-    if (isRecording) stopRecording();
+    if (isRecording) stopRecording(true);
 
     if (file.type.startsWith("video/")) {
       stopStream();
@@ -736,14 +959,28 @@
       sampleVideo.loop = true;
       sampleVideo.muted = false;
       isVideoLoaded = true;
+      loadedVideoMeta = {
+        sizeMB: file.size / (1024 * 1024),
+        durationSec: 0,
+        width: 0,
+        height: 0,
+      };
       mirrorEnabled = false;
       btnMirror.classList.remove("active");
       btnMirror.setAttribute("aria-pressed", "false");
 
       sampleVideo.onloadedmetadata = () => {
-        videoSeek.max = String(sampleVideo.duration || 100);
+        const dur = Number.isFinite(sampleVideo.duration) ? sampleVideo.duration : 0;
+        loadedVideoMeta = {
+          sizeMB: file.size / (1024 * 1024),
+          durationSec: dur,
+          width: sampleVideo.videoWidth || 0,
+          height: sampleVideo.videoHeight || 0,
+        };
+        videoSeek.max = String(dur || 100);
         videoSeek.value = "0";
-        videoTime.textContent = formatDuration((sampleVideo.duration || 0) * 1000);
+        videoTime.textContent = formatDuration(dur * 1000);
+        updateVideoWarningBanner();
       };
 
       sampleVideo.play().then(syncVideoPlayUI).catch(() => {
@@ -757,8 +994,10 @@
       statusDot.classList.remove("live");
       statusDot.classList.add("sample");
       stateOverlay.classList.add("hidden");
-      setMode("video");
-      showToast("영상을 불러왔습니다 · 빨간 버튼을 눌러 저장");
+      captureMode = "video";
+      syncShutterModeUI();
+      updateVideoWarningBanner();
+      showToast("영상 준비 완료 · 아래 ↓ 버튼을 눌러 저장");
       if (!rafId) renderFrame();
       return;
     }
@@ -778,8 +1017,9 @@
           statusDot.classList.remove("live");
           statusDot.classList.add("sample");
           stateOverlay.classList.add("hidden");
-          setMode("photo");
-          showToast("사진을 불러왔습니다 · 셔터를 눌러 저장");
+          captureMode = "photo";
+          syncShutterModeUI();
+          showToast("사진 준비 완료 · 아래 ↓ 버튼을 눌러 저장");
           if (!rafId) renderFrame();
         };
         img.src = reader.result;
@@ -885,28 +1125,56 @@
   }
 
   function setMode(mode) {
-    if (isRecording) stopRecording();
+    if (isRecording) stopRecording(true);
     captureMode = mode;
     modePhotoBtn.classList.toggle("active", mode === "photo");
     modePhotoBtn.setAttribute("aria-selected", String(mode === "photo"));
     modeVideoBtn.classList.toggle("active", mode === "video");
     modeVideoBtn.setAttribute("aria-selected", String(mode === "video"));
-    btnShutter.classList.toggle("video-mode", mode === "video");
-    btnShutter.setAttribute("aria-label", mode === "video" ? "영상 녹화 시작/중지" : "사진 촬영");
+    syncShutterModeUI();
   }
 
   modePhotoBtn.addEventListener("click", () => setMode("photo"));
   modeVideoBtn.addEventListener("click", () => setMode("video"));
 
   btnShutter.addEventListener("click", () => {
-    if (captureMode === "photo") {
+    if (sampleImage) {
+      capturePhoto();
+    } else if (isVideoLoaded) {
+      if (isRecording) {
+        stopRecording(true);
+      } else {
+        startRecording();
+      }
+    } else if (captureMode === "photo") {
       capturePhoto();
     } else if (isRecording) {
-      stopRecording();
+      stopRecording(false);
     } else {
       startRecording();
     }
   });
+
+  if (btnCancelExport) {
+    btnCancelExport.addEventListener("click", () => {
+      if (isRecording) {
+        stopRecording(true);
+      }
+    });
+  }
+
+  if (btnResetHistory) {
+    btnResetHistory.addEventListener("click", () => {
+      saveExportHistory({
+        pending: null,
+        minFailedSizeMB: null,
+        minFailedDurationSec: null,
+        failCount: 0,
+      });
+      updateVideoWarningBanner();
+      showToast("실패 기록을 초기화했습니다");
+    });
+  }
 
   btnSwitchCam.addEventListener("click", () => {
     if (isRecording) {
@@ -961,5 +1229,14 @@
   // Init
   buildFilterStrip();
   btnMic.classList.add("active");
+  syncShutterModeUI();
+
+  // Detect tab crash / OOM reload from an interrupted video export
+  const initialHistory = loadExportHistory();
+  if (initialHistory.pending) {
+    recordExportFailure(initialHistory.pending);
+    showToast("이전 영상 변환이 중단되어 최저 기준에 기록했습니다");
+  }
+
   startCamera(facingMode);
 })();
