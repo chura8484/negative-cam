@@ -64,6 +64,8 @@
 
   // State
   const processor = new FilterProcessor();
+  const exportCanvas = document.createElement("canvas");
+  const exportCtx = exportCanvas.getContext("2d", { alpha: false });
   let stream = null;
   let sampleImage = null;
   let sampleVideoUrl = null;
@@ -73,11 +75,12 @@
   let facingMode = "environment";
   let mirrorEnabled = false;
   let autoDownload = true;
-  let timestampEnabled = true;
+  let timestampEnabled = false;
   let micEnabled = true;
   let captureMode = "photo"; // "photo" | "video"
   let activeFilter = FILTERS[0]; // Default: negative (색반전)
   let filterEnabled = true;
+  let saveCounter = 0;
 
   let mediaRecorder = null;
   let recordedChunks = [];
@@ -107,13 +110,9 @@
   }
 
   function makeFilename(ext) {
-    const d = new Date();
-    const pad = (n) => String(n).padStart(2, "0");
-    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(
-      d.getHours()
-    )}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-    const filterId = filterEnabled ? activeFilter.id : "original";
-    return `negative-cam_${filterId}_${stamp}.${ext}`;
+    saveCounter += 1;
+    const num = String(saveCounter).padStart(2, "0");
+    return `media_${num}.${ext}`;
   }
 
   function formatDuration(ms) {
@@ -172,13 +171,42 @@
     ctx.restore();
   }
 
-  function drawRetroTimestamp(ctx, dstW, dstH) {
+  function drawContainImage(ctx, src, srcW, srcH, dstW, dstH, mirror) {
+    const srcRatio = srcW / srcH;
+    const dstRatio = dstW / dstH;
+    let drawW = dstW;
+    let drawH = dstH;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    if (srcRatio > dstRatio) {
+      drawW = dstW;
+      drawH = dstW / srcRatio;
+      offsetY = (dstH - drawH) / 2;
+    } else {
+      drawH = dstH;
+      drawW = dstH * srcRatio;
+      offsetX = (dstW - drawW) / 2;
+    }
+
+    ctx.save();
+    if (mirror) {
+      ctx.translate(dstW, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(src, dstW - offsetX - drawW, offsetY, drawW, drawH);
+    } else {
+      ctx.drawImage(src, offsetX, offsetY, drawW, drawH);
+    }
+    ctx.restore();
+  }
+
+  function drawRetroTimestamp(ctx, dstW, dstH, isExport = false) {
     if (!timestampEnabled) return;
     const fontSize = Math.max(18, Math.round(Math.min(dstW, dstH) * 0.036));
     const text = formatTimestamp();
     const padX = Math.round(dstW * 0.045);
-    // Keep timestamp clear of the bottom control bar on live view
-    const padY = Math.round(dstH * 0.25);
+    // Keep timestamp clear of the bottom control bar on live view, near corner on file export
+    const padY = Math.round(dstH * (isExport ? 0.05 : 0.25));
 
     ctx.save();
     ctx.font = `700 ${fontSize}px "Share Tech Mono", monospace`;
@@ -200,6 +228,7 @@
     let src = null;
     let srcW = 0;
     let srcH = 0;
+    let isUploaded = false;
 
     if (stream && video.readyState >= 2 && video.videoWidth > 0) {
       src = video;
@@ -209,10 +238,12 @@
       src = sampleVideo;
       srcW = sampleVideo.videoWidth;
       srcH = sampleVideo.videoHeight;
+      isUploaded = true;
     } else if (sampleImage && sampleImage.complete && sampleImage.naturalWidth > 0) {
       src = sampleImage;
       srcW = sampleImage.naturalWidth;
       srcH = sampleImage.naturalHeight;
+      isUploaded = true;
     }
 
     if (src) {
@@ -230,10 +261,29 @@
         filterEnabled ? 1.0 : 0.0
       );
 
+      if (isUploaded) {
+        if (exportCanvas.width !== procW || exportCanvas.height !== procH) {
+          exportCanvas.width = procW;
+          exportCanvas.height = procH;
+        }
+        exportCtx.save();
+        if (mirrorEnabled) {
+          exportCtx.translate(procW, 0);
+          exportCtx.scale(-1, 1);
+        }
+        exportCtx.drawImage(filtered, 0, 0, procW, procH);
+        exportCtx.restore();
+        drawRetroTimestamp(exportCtx, procW, procH, true);
+      }
+
       outputCtx.fillStyle = "#000";
       outputCtx.fillRect(0, 0, dstW, dstH);
-      drawCoverImage(outputCtx, filtered, procW, procH, dstW, dstH, mirrorEnabled);
-      drawRetroTimestamp(outputCtx, dstW, dstH);
+      if (isUploaded) {
+        drawContainImage(outputCtx, exportCanvas, procW, procH, dstW, dstH, false);
+      } else {
+        drawCoverImage(outputCtx, filtered, procW, procH, dstW, dstH, mirrorEnabled);
+        drawRetroTimestamp(outputCtx, dstW, dstH, false);
+      }
     }
 
     rafId = requestAnimationFrame(renderFrame);
@@ -396,7 +446,8 @@
     flashOverlay.classList.add("flash");
     setTimeout(() => flashOverlay.classList.remove("flash"), 90);
 
-    outputCanvas.toBlob(
+    const sourceCanvas = sampleImage || isVideoLoaded ? exportCanvas : outputCanvas;
+    sourceCanvas.toBlob(
       (blob) => {
         if (!blob) {
           showToast("사진 저장에 실패했습니다");
@@ -450,12 +501,13 @@
       showToast("먼저 카메라를 시작하거나 파일을 열어주세요");
       return;
     }
-    if (!window.MediaRecorder || typeof outputCanvas.captureStream !== "function") {
+    const targetCanvas = isVideoLoaded || sampleImage ? exportCanvas : outputCanvas;
+    if (!window.MediaRecorder || typeof targetCanvas.captureStream !== "function") {
       showToast("이 브라우저는 영상 녹화를 지원하지 않습니다");
       return;
     }
 
-    const canvasStream = outputCanvas.captureStream(30);
+    const canvasStream = targetCanvas.captureStream(30);
     const combinedTracks = [...canvasStream.getVideoTracks()];
 
     if (isVideoLoaded) {
