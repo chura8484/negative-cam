@@ -3,6 +3,7 @@
 
   // DOM Elements
   const video = document.getElementById("camera-video");
+  const sampleVideo = document.getElementById("sample-video");
   const outputCanvas = document.getElementById("output-canvas");
   const outputCtx = outputCanvas.getContext("2d", { alpha: false });
   const flashOverlay = document.getElementById("flash-overlay");
@@ -13,6 +14,15 @@
   const stateDesc = document.getElementById("state-desc");
   const btnStartCamera = document.getElementById("btn-start-camera");
   const inputTestMedia = document.getElementById("input-test-media");
+  const inputUploadMedia = document.getElementById("input-upload-media");
+  const btnReturnCamera = document.getElementById("btn-return-camera");
+
+  const videoBar = document.getElementById("video-bar");
+  const btnVideoPlay = document.getElementById("btn-video-play");
+  const iconVidPlay = document.getElementById("icon-vid-play");
+  const iconVidPause = document.getElementById("icon-vid-pause");
+  const videoSeek = document.getElementById("video-seek");
+  const videoTime = document.getElementById("video-time");
 
   const statusDot = document.getElementById("camera-status-dot");
   const recIndicator = document.getElementById("rec-indicator");
@@ -56,6 +66,8 @@
   const processor = new FilterProcessor();
   let stream = null;
   let sampleImage = null;
+  let sampleVideoUrl = null;
+  let isVideoLoaded = false;
   let rafId = null;
 
   let facingMode = "environment";
@@ -193,6 +205,10 @@
       src = video;
       srcW = video.videoWidth;
       srcH = video.videoHeight;
+    } else if (isVideoLoaded && sampleVideo.readyState >= 2 && sampleVideo.videoWidth > 0) {
+      src = sampleVideo;
+      srcW = sampleVideo.videoWidth;
+      srcH = sampleVideo.videoHeight;
     } else if (sampleImage && sampleImage.complete && sampleImage.naturalWidth > 0) {
       src = sampleImage;
       srcW = sampleImage.naturalWidth;
@@ -221,6 +237,26 @@
     }
 
     rafId = requestAnimationFrame(renderFrame);
+  }
+
+  function clearSampleMedia() {
+    sampleImage = null;
+    isVideoLoaded = false;
+    sampleVideo.pause();
+    sampleVideo.removeAttribute("src");
+    sampleVideo.load();
+    if (sampleVideoUrl) {
+      URL.revokeObjectURL(sampleVideoUrl);
+      sampleVideoUrl = null;
+    }
+    videoBar.classList.add("hidden");
+    btnReturnCamera.classList.add("hidden");
+  }
+
+  function syncVideoPlayUI() {
+    const paused = sampleVideo.paused;
+    iconVidPlay.classList.toggle("hidden", !paused);
+    iconVidPause.classList.toggle("hidden", paused);
   }
 
   function stopStream() {
@@ -271,7 +307,7 @@
       }
 
       stream = newStream;
-      sampleImage = null;
+      clearSampleMedia();
       facingMode = requestedFacing;
 
       // Mirror front camera by default for natural video-call feel
@@ -308,10 +344,9 @@
   }
 
   function syncFilterToggleUI() {
-    const isEffectOn = filterEnabled && activeFilter.id !== "original";
-    btnFilterToggle.classList.toggle("active", isEffectOn);
-    btnFilterToggle.setAttribute("aria-pressed", String(isEffectOn));
-    filterToggleLabel.textContent = isEffectOn ? `필터 ON · ${activeFilter.name}` : "필터 OFF";
+    btnFilterToggle.classList.toggle("active", filterEnabled);
+    btnFilterToggle.setAttribute("aria-pressed", String(filterEnabled));
+    filterToggleLabel.textContent = filterEnabled ? `필터 ON · ${activeFilter.name}` : "필터 OFF";
   }
 
   // Filter Strip UI
@@ -336,14 +371,14 @@
       btn.appendChild(label);
       btn.addEventListener("click", () => {
         activeFilter = f;
-        filterEnabled = f.id !== "original";
+        filterEnabled = true;
         document.querySelectorAll(".filter-chip").forEach((el) => {
           const isActive = el.dataset.filterId === f.id;
           el.classList.toggle("active", isActive);
           el.setAttribute("aria-checked", String(isActive));
         });
         syncFilterToggleUI();
-        showToast(filterEnabled ? `${f.name} 필터 적용` : "필터 OFF (기본 화면)");
+        showToast(`${f.name} 필터 적용`);
       });
 
       filterStrip.appendChild(btn);
@@ -353,8 +388,8 @@
 
   // Capture Photo
   function capturePhoto() {
-    if (!stream && !sampleImage) {
-      showToast("먼저 카메라를 시작해주세요");
+    if (!stream && !sampleImage && !isVideoLoaded) {
+      showToast("먼저 카메라를 시작하거나 파일을 열어주세요");
       return;
     }
 
@@ -411,8 +446,8 @@
   }
 
   function startRecording() {
-    if (!stream && !sampleImage) {
-      showToast("먼저 카메라를 시작해주세요");
+    if (!stream && !sampleImage && !isVideoLoaded) {
+      showToast("먼저 카메라를 시작하거나 파일을 열어주세요");
       return;
     }
     if (!window.MediaRecorder || typeof outputCanvas.captureStream !== "function") {
@@ -423,7 +458,32 @@
     const canvasStream = outputCanvas.captureStream(30);
     const combinedTracks = [...canvasStream.getVideoTracks()];
 
-    if (stream && micEnabled) {
+    if (isVideoLoaded) {
+      // Restart loaded video from beginning and stop automatically when it ends
+      sampleVideo.loop = false;
+      sampleVideo.currentTime = 0;
+      const vidCapture =
+        typeof sampleVideo.captureStream === "function"
+          ? sampleVideo.captureStream()
+          : typeof sampleVideo.mozCaptureStream === "function"
+          ? sampleVideo.mozCaptureStream()
+          : null;
+      if (vidCapture) {
+        vidCapture.getAudioTracks().forEach((track) => {
+          if (track.readyState === "live") {
+            combinedTracks.push(track);
+          }
+        });
+      }
+      sampleVideo.onended = () => {
+        if (isRecording) {
+          stopRecording();
+        }
+      };
+      sampleVideo.play().catch(() => {});
+      syncVideoPlayUI();
+      showToast("영상 처음부터 필터를 입혀 저장합니다");
+    } else if (stream && micEnabled) {
       stream.getAudioTracks().forEach((track) => {
         if (track.enabled && track.readyState === "live") {
           combinedTracks.push(track);
@@ -439,6 +499,10 @@
       mediaRecorder = new MediaRecorder(recordStream, options);
     } catch (err) {
       console.warn("MediaRecorder init failed:", err);
+      if (isVideoLoaded) {
+        sampleVideo.loop = true;
+        sampleVideo.onended = null;
+      }
       showToast("영상 녹화를 시작할 수 없습니다");
       return;
     }
@@ -451,6 +515,10 @@
     };
 
     mediaRecorder.onstop = () => {
+      if (isVideoLoaded) {
+        sampleVideo.loop = true;
+        sampleVideo.onended = null;
+      }
       const actualMime = mediaRecorder.mimeType || mimeType || "video/webm";
       const ext = actualMime.includes("mp4") ? "mp4" : "webm";
       const blob = new Blob(recordedChunks, { type: actualMime });
@@ -496,6 +564,10 @@
     clearInterval(recordTimerInterval);
     btnShutter.classList.remove("recording");
     recIndicator.classList.add("hidden");
+    if (isVideoLoaded) {
+      sampleVideo.loop = true;
+      sampleVideo.onended = null;
+    }
     if (mediaRecorder.state !== "inactive") {
       mediaRecorder.stop();
     }
@@ -600,27 +672,122 @@
   // Event Listeners
   btnStartCamera.addEventListener("click", () => startCamera(facingMode));
 
+  function handleMediaFile(file) {
+    if (!file) return;
+    if (isRecording) stopRecording();
+
+    if (file.type.startsWith("video/")) {
+      stopStream();
+      clearSampleMedia();
+      sampleVideoUrl = URL.createObjectURL(file);
+      sampleVideo.src = sampleVideoUrl;
+      sampleVideo.loop = true;
+      sampleVideo.muted = false;
+      isVideoLoaded = true;
+      mirrorEnabled = false;
+      btnMirror.classList.remove("active");
+      btnMirror.setAttribute("aria-pressed", "false");
+
+      sampleVideo.onloadedmetadata = () => {
+        videoSeek.max = String(sampleVideo.duration || 100);
+        videoSeek.value = "0";
+        videoTime.textContent = formatDuration((sampleVideo.duration || 0) * 1000);
+      };
+
+      sampleVideo.play().then(syncVideoPlayUI).catch(() => {
+        // Fallback muted autoplay if browser blocks audio autoplay
+        sampleVideo.muted = true;
+        sampleVideo.play().then(syncVideoPlayUI).catch(() => syncVideoPlayUI());
+      });
+
+      videoBar.classList.remove("hidden");
+      btnReturnCamera.classList.remove("hidden");
+      statusDot.classList.remove("live");
+      statusDot.classList.add("sample");
+      stateOverlay.classList.add("hidden");
+      setMode("video");
+      showToast("영상을 불러왔습니다 · 빨간 버튼을 눌러 저장");
+      if (!rafId) renderFrame();
+      return;
+    }
+
+    if (file.type.startsWith("image/")) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          stopStream();
+          clearSampleMedia();
+          sampleImage = img;
+          mirrorEnabled = false;
+          btnMirror.classList.remove("active");
+          btnMirror.setAttribute("aria-pressed", "false");
+          btnReturnCamera.classList.remove("hidden");
+          statusDot.classList.remove("live");
+          statusDot.classList.add("sample");
+          stateOverlay.classList.add("hidden");
+          setMode("photo");
+          showToast("사진을 불러왔습니다 · 셔터를 눌러 저장");
+          if (!rafId) renderFrame();
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    showToast("사진 또는 영상 파일만 선택해주세요");
+  }
+
   inputTestMedia.addEventListener("change", (e) => {
     const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        stopStream();
-        sampleImage = img;
-        statusDot.classList.remove("live");
-        statusDot.classList.add("sample");
-        stateOverlay.classList.add("hidden");
-        showToast("사진 파일 체험 모드");
-        if (!rafId) {
-          renderFrame();
-        }
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
+    handleMediaFile(file);
+    e.target.value = "";
   });
+
+  if (inputUploadMedia) {
+    inputUploadMedia.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      handleMediaFile(file);
+      e.target.value = "";
+    });
+  }
+
+  if (btnReturnCamera) {
+    btnReturnCamera.addEventListener("click", () => {
+      if (isRecording) stopRecording();
+      clearSampleMedia();
+      startCamera(facingMode);
+    });
+  }
+
+  if (btnVideoPlay) {
+    btnVideoPlay.addEventListener("click", () => {
+      if (!isVideoLoaded) return;
+      if (sampleVideo.paused) {
+        sampleVideo.play().then(syncVideoPlayUI).catch(() => {});
+      } else {
+        sampleVideo.pause();
+        syncVideoPlayUI();
+      }
+    });
+  }
+
+  if (videoSeek) {
+    videoSeek.addEventListener("input", () => {
+      if (!isVideoLoaded) return;
+      sampleVideo.currentTime = Number(videoSeek.value);
+    });
+  }
+
+  sampleVideo.addEventListener("timeupdate", () => {
+    if (!isVideoLoaded) return;
+    videoSeek.value = String(sampleVideo.currentTime || 0);
+    videoTime.textContent = formatDuration((sampleVideo.currentTime || 0) * 1000);
+  });
+
+  sampleVideo.addEventListener("play", syncVideoPlayUI);
+  sampleVideo.addEventListener("pause", syncVideoPlayUI);
 
   btnAutoDownload.addEventListener("click", () => {
     autoDownload = !autoDownload;
@@ -659,17 +826,7 @@
 
   if (btnFilterToggle) {
     btnFilterToggle.addEventListener("click", () => {
-      if (activeFilter.id === "original") {
-        activeFilter = FILTERS[0];
-        filterEnabled = true;
-        document.querySelectorAll(".filter-chip").forEach((el) => {
-          const isActive = el.dataset.filterId === activeFilter.id;
-          el.classList.toggle("active", isActive);
-          el.setAttribute("aria-checked", String(isActive));
-        });
-      } else {
-        filterEnabled = !filterEnabled;
-      }
+      filterEnabled = !filterEnabled;
       syncFilterToggleUI();
       showToast(filterEnabled ? `${activeFilter.name} 필터 켜짐` : "필터 꺼짐 (원본)");
     });

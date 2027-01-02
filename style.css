@@ -59,7 +59,8 @@ body {
   overflow: hidden;
 }
 
-#camera-video {
+#camera-video,
+#sample-video {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -361,33 +362,49 @@ body {
   background: linear-gradient(0deg, rgba(8, 9, 11, 0.9) 0%, rgba(8, 9, 11, 0.56) 62%, rgba(8, 9, 11, 0) 100%);
 }
 
-/* Filter On/Off Toggle */
+/* Filter On/Off Toggle & File Actions */
 .filter-toggle-row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
+  gap: 8px;
 }
 
-.filter-toggle-btn {
+.filter-toggle-btn,
+.action-pill-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   height: 32px;
-  padding: 0 14px;
+  padding: 0 13px;
   border-radius: 999px;
   border: 1px solid var(--glass-border);
   background: var(--glass);
-  color: var(--text-muted);
+  color: var(--text);
   font-family: inherit;
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   cursor: pointer;
+  white-space: nowrap;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   transition: transform 0.14s ease, background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 
-.filter-toggle-btn:active {
+.filter-toggle-btn {
+  color: var(--text-muted);
+}
+
+.action-pill-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.filter-toggle-btn:active,
+.action-pill-btn:active {
   transform: scale(0.95);
 }
 
@@ -407,6 +424,77 @@ body {
 
 .filter-toggle-btn.active .toggle-dot {
   background: var(--accent-ink);
+}
+
+/* Uploaded Video Playback Bar */
+.video-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 340px;
+  margin: 0 auto;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.video-play-btn {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.video-play-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+#video-seek {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  outline: none;
+}
+
+#video-seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+}
+
+#video-seek::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+}
+
+.video-time {
+  font-family: "Share Tech Mono", monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 /* Filter Strip */

@@ -48,12 +48,6 @@
       swatch: "linear-gradient(135deg, #dcdcdc 0%, #8a8a8a 50%, #4a4a4a 100%)",
     },
     {
-      id: "original",
-      code: 0,
-      name: "기본",
-      swatch: "linear-gradient(135deg, #3c7cff 0%, #5ee0a0 55%, #ffd25a 100%)",
-    },
-    {
       id: "bw-negative",
       code: 2,
       name: "흑백반전",
