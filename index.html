@@ -110,11 +110,12 @@
 
     <!-- Bottom Controls -->
     <footer class="controls">
-      <!-- Intensity Slider -->
-      <div class="intensity-row" id="intensity-row">
-        <span class="intensity-label">효과 강도</span>
-        <input type="range" id="intensity-slider" min="0" max="100" value="100" aria-label="필터 강도" />
-        <span class="intensity-value" id="intensity-value">100%</span>
+      <!-- Filter On/Off Toggle -->
+      <div class="filter-toggle-row">
+        <button type="button" class="filter-toggle-btn active" id="btn-filter-toggle" aria-pressed="true">
+          <span class="toggle-dot" aria-hidden="true"></span>
+          <span id="filter-toggle-label">필터 ON</span>
+        </button>
       </div>
 
       <!-- Filter Strip -->

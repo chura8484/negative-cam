@@ -25,9 +25,8 @@
   const iconMicOff = document.getElementById("icon-mic-off");
   const btnMirror = document.getElementById("btn-mirror");
 
-  const intensityRow = document.getElementById("intensity-row");
-  const intensitySlider = document.getElementById("intensity-slider");
-  const intensityValue = document.getElementById("intensity-value");
+  const btnFilterToggle = document.getElementById("btn-filter-toggle");
+  const filterToggleLabel = document.getElementById("filter-toggle-label");
   const filterStrip = document.getElementById("filter-strip");
 
   const modePhotoBtn = document.getElementById("mode-photo");
@@ -66,7 +65,7 @@
   let micEnabled = true;
   let captureMode = "photo"; // "photo" | "video"
   let activeFilter = FILTERS[0]; // Default: negative (색반전)
-  let intensity = 1.0;
+  let filterEnabled = true;
 
   let mediaRecorder = null;
   let recordedChunks = [];
@@ -101,7 +100,8 @@
     const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(
       d.getHours()
     )}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-    return `negative-cam_${activeFilter.id}_${stamp}.${ext}`;
+    const filterId = filterEnabled ? activeFilter.id : "original";
+    return `negative-cam_${filterId}_${stamp}.${ext}`;
   }
 
   function formatDuration(ms) {
@@ -210,8 +210,8 @@
         src,
         procW,
         procH,
-        activeFilter.code,
-        intensity
+        filterEnabled ? activeFilter.code : 0,
+        filterEnabled ? 1.0 : 0.0
       );
 
       outputCtx.fillStyle = "#000";
@@ -307,6 +307,13 @@
     }
   }
 
+  function syncFilterToggleUI() {
+    const isEffectOn = filterEnabled && activeFilter.id !== "original";
+    btnFilterToggle.classList.toggle("active", isEffectOn);
+    btnFilterToggle.setAttribute("aria-pressed", String(isEffectOn));
+    filterToggleLabel.textContent = isEffectOn ? `필터 ON · ${activeFilter.name}` : "필터 OFF";
+  }
+
   // Filter Strip UI
   function buildFilterStrip() {
     filterStrip.innerHTML = "";
@@ -329,17 +336,19 @@
       btn.appendChild(label);
       btn.addEventListener("click", () => {
         activeFilter = f;
+        filterEnabled = f.id !== "original";
         document.querySelectorAll(".filter-chip").forEach((el) => {
           const isActive = el.dataset.filterId === f.id;
           el.classList.toggle("active", isActive);
           el.setAttribute("aria-checked", String(isActive));
         });
-        intensityRow.classList.toggle("hidden", f.id === "original");
-        showToast(`${f.name} 필터 적용`);
+        syncFilterToggleUI();
+        showToast(filterEnabled ? `${f.name} 필터 적용` : "필터 OFF (기본 화면)");
       });
 
       filterStrip.appendChild(btn);
     });
+    syncFilterToggleUI();
   }
 
   // Capture Photo
@@ -367,7 +376,7 @@
           url,
           blob,
           filename,
-          filterName: activeFilter.name,
+          filterName: filterEnabled ? activeFilter.name : "기본",
           createdAt: new Date(),
           durationText: "",
         });
@@ -455,7 +464,7 @@
         url,
         blob,
         filename,
-        filterName: activeFilter.name,
+        filterName: filterEnabled ? activeFilter.name : "기본",
         createdAt: new Date(),
         durationText,
       });
@@ -647,9 +656,20 @@
     btnMirror.setAttribute("aria-pressed", String(mirrorEnabled));
   });
 
-  intensitySlider.addEventListener("input", () => {
-    intensity = Number(intensitySlider.value) / 100;
-    intensityValue.textContent = `${intensitySlider.value}%`;
+  btnFilterToggle.addEventListener("click", () => {
+    if (activeFilter.id === "original") {
+      activeFilter = FILTERS[0];
+      filterEnabled = true;
+      document.querySelectorAll(".filter-chip").forEach((el) => {
+        const isActive = el.dataset.filterId === activeFilter.id;
+        el.classList.toggle("active", isActive);
+        el.setAttribute("aria-checked", String(isActive));
+      });
+    } else {
+      filterEnabled = !filterEnabled;
+    }
+    syncFilterToggleUI();
+    showToast(filterEnabled ? `${activeFilter.name} 필터 켜짐` : "필터 꺼짐 (원본)");
   });
 
   function setMode(mode) {

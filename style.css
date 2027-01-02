@@ -361,66 +361,52 @@ body {
   background: linear-gradient(0deg, rgba(8, 9, 11, 0.9) 0%, rgba(8, 9, 11, 0.56) 62%, rgba(8, 9, 11, 0) 100%);
 }
 
-/* Intensity Slider */
-.intensity-row {
+/* Filter On/Off Toggle */
+.filter-toggle-row {
   display: flex;
+  justify-content: center;
+}
+
+.filter-toggle-btn {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  max-width: 340px;
-  margin: 0 auto;
-  padding: 6px 14px;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
   border-radius: 999px;
-  background: var(--glass);
   border: 1px solid var(--glass-border);
+  background: var(--glass);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  transition: transform 0.14s ease, background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 
-.intensity-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  white-space: nowrap;
+.filter-toggle-btn:active {
+  transform: scale(0.95);
 }
 
-.intensity-value {
-  font-family: "Share Tech Mono", monospace;
-  font-size: 12px;
-  width: 36px;
-  text-align: right;
-  color: var(--accent);
-}
-
-#intensity-slider {
-  flex: 1;
-  -webkit-appearance: none;
-  appearance: none;
-  height: 4px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.25);
-  outline: none;
-}
-
-#intensity-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
+.filter-toggle-btn.active {
   background: var(--accent);
-  cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  color: var(--accent-ink);
+  border-color: transparent;
 }
 
-#intensity-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
-  border: none;
+.toggle-dot {
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--accent);
-  cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  background: rgba(255, 255, 255, 0.45);
+  transition: background 0.16s ease;
+}
+
+.filter-toggle-btn.active .toggle-dot {
+  background: var(--accent-ink);
 }
 
 /* Filter Strip */
