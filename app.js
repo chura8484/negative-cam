@@ -38,12 +38,22 @@
   const recIndicator = document.getElementById("rec-indicator");
   const recTimer = document.getElementById("rec-timer");
 
+  const btnSettings = document.getElementById("btn-settings");
+  const settingsModal = document.getElementById("settings-modal");
+  const settingsBackdrop = document.getElementById("settings-backdrop");
+  const btnCloseSettings = document.getElementById("btn-close-settings");
+
   const btnAutoDownload = document.getElementById("btn-autodownload");
+  const btnFastExport = document.getElementById("btn-fast-export");
   const btnTimestamp = document.getElementById("btn-timestamp");
   const btnMic = document.getElementById("btn-mic");
-  const iconMicOn = document.getElementById("icon-mic-on");
-  const iconMicOff = document.getElementById("icon-mic-off");
   const btnMirror = document.getElementById("btn-mirror");
+
+  const fallbackModal = document.getElementById("fallback-modal");
+  const fallbackBackdrop = document.getElementById("fallback-backdrop");
+  const fallbackDesc = document.getElementById("fallback-desc");
+  const btnFallbackCancel = document.getElementById("btn-fallback-cancel");
+  const btnFallbackConfirm = document.getElementById("btn-fallback-confirm");
 
   const btnFilterToggle = document.getElementById("btn-filter-toggle");
   const filterToggleLabel = document.getElementById("filter-toggle-label");
@@ -86,6 +96,7 @@
   let facingMode = "environment";
   let mirrorEnabled = false;
   let autoDownload = true;
+  let fastExportEnabled = true;
   let timestampEnabled = false;
   let micEnabled = true;
   let captureMode = "photo"; // "photo" | "video"
@@ -95,12 +106,50 @@
 
   let loadedVideoMeta = null; // { sizeMB, durationSec, width, height }
   let exportCanceled = false;
+  let isFastExporting = false;
 
   let mediaRecorder = null;
   let recordedChunks = [];
   let isRecording = false;
   let recordStartTime = 0;
   let recordTimerInterval = null;
+
+  function setSwitchState(btn, enabled) {
+    if (!btn) return;
+    btn.classList.toggle("active", enabled);
+    btn.setAttribute("aria-pressed", String(enabled));
+    const pill = btn.querySelector(".switch-pill");
+    if (pill) pill.classList.toggle("active", enabled);
+  }
+
+  function askFallbackToRealtime(reasonText) {
+    return new Promise((resolve) => {
+      if (!fallbackModal) {
+        resolve(false);
+        return;
+      }
+      if (fallbackDesc) {
+        fallbackDesc.textContent = reasonText
+          ? `${reasonText} 기존 실시간(1배속) 저장 방식으로 전환할까요?`
+          : "이 기기 또는 영상에서는 빠른 MP4 변환을 완료할 수 없습니다. 기존 실시간(1배속) 저장 방식으로 전환할까요?";
+      }
+      fallbackModal.classList.remove("hidden");
+
+      const cleanup = (result) => {
+        fallbackModal.classList.add("hidden");
+        btnFallbackConfirm.removeEventListener("click", onConfirm);
+        btnFallbackCancel.removeEventListener("click", onCancel);
+        fallbackBackdrop.removeEventListener("click", onCancel);
+        resolve(result);
+      };
+      const onConfirm = () => cleanup(true);
+      const onCancel = () => cleanup(false);
+
+      btnFallbackConfirm.addEventListener("click", onConfirm);
+      btnFallbackCancel.addEventListener("click", onCancel);
+      fallbackBackdrop.addEventListener("click", onCancel);
+    });
+  }
 
   let galleryItems = []; // { id, type, url, blob, filename, filterName, createdAt, durationText }
   let activePreviewId = null;
@@ -522,8 +571,7 @@
 
       // Mirror front camera by default for natural video-call feel
       mirrorEnabled = facingMode === "user";
-      btnMirror.classList.toggle("active", mirrorEnabled);
-      btnMirror.setAttribute("aria-pressed", String(mirrorEnabled));
+      setSwitchState(btnMirror, mirrorEnabled);
 
       video.srcObject = stream;
       await video.play();
@@ -662,6 +710,252 @@
     exportPercent.textContent = `${clamped}%`;
     exportFill.style.width = `${clamped}%`;
     if (statusText) exportStatus.textContent = statusText;
+  }
+
+  function seekVideoTo(videoEl, timeSec, timeoutMs = 4000) {
+    return new Promise((resolve, reject) => {
+      if (Math.abs((videoEl.currentTime || 0) - timeSec) < 0.008 && videoEl.readyState >= 2) {
+        resolve();
+        return;
+      }
+      let done = false;
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        videoEl.removeEventListener("seeked", onSeeked);
+        reject(new Error("영상 프레임 탐색 시간 초과"));
+      }, timeoutMs);
+      const onSeeked = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      videoEl.addEventListener("seeked", onSeeked, { once: true });
+      videoEl.currentTime = timeSec;
+    });
+  }
+
+  async function startFastExport() {
+    if (!isVideoLoaded) return;
+    const exportMeta = loadedVideoMeta ? { ...loadedVideoMeta } : null;
+
+    if (
+      typeof window.VideoEncoder !== "function" ||
+      typeof window.VideoFrame !== "function" ||
+      typeof window.Mp4Muxer === "undefined"
+    ) {
+      const switchRealtime = await askFallbackToRealtime(
+        "이 브라우저는 빠른 MP4 변환(WebCodecs)을 지원하지 않습니다."
+      );
+      if (switchRealtime) {
+        startRecording();
+      }
+      return;
+    }
+
+    const duration = Number.isFinite(sampleVideo.duration) ? sampleVideo.duration : 0;
+    const srcW = sampleVideo.videoWidth || 0;
+    const srcH = sampleVideo.videoHeight || 0;
+    if (duration <= 0 || srcW <= 0 || srcH <= 0) {
+      const switchRealtime = await askFallbackToRealtime("영상 정보를 읽을 수 없습니다.");
+      if (switchRealtime) startRecording();
+      return;
+    }
+
+    // Even dimensions required by H.264 encoders (cap max side at 1280px for LG V30)
+    const maxDim = 1280;
+    const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+    let encW = Math.max(2, Math.round(srcW * scale));
+    let encH = Math.max(2, Math.round(srcH * scale));
+    if (encW % 2 !== 0) encW -= 1;
+    if (encH % 2 !== 0) encH -= 1;
+
+    const fps = 30;
+    const codecCandidates = ["avc1.42001f", "avc1.4d002a", "avc1.640028"];
+    let selectedConfig = null;
+    for (const codec of codecCandidates) {
+      const cfg = {
+        codec,
+        width: encW,
+        height: encH,
+        bitrate: 3_000_000,
+        framerate: fps,
+      };
+      try {
+        const res = await VideoEncoder.isConfigSupported(cfg);
+        if (res && res.supported) {
+          selectedConfig = res.config || cfg;
+          break;
+        }
+      } catch {
+        // Try next codec profile
+      }
+    }
+
+    if (!selectedConfig) {
+      const switchRealtime = await askFallbackToRealtime(
+        "이 기기에서 H.264 빠른 인코더를 사용할 수 없습니다."
+      );
+      if (switchRealtime) startRecording();
+      return;
+    }
+
+    exportCanceled = false;
+    isFastExporting = true;
+    isRecording = true;
+    btnShutter.classList.add("recording");
+    if (videoBar) videoBar.classList.add("hidden");
+    if (videoExportBar) {
+      videoExportBar.classList.remove("hidden");
+      setExportProgress(0, "빠른 MP4 변환 중...");
+    }
+    syncShutterModeUI();
+    sampleVideo.pause();
+    sampleVideo.loop = false;
+    startPendingExport(exportMeta);
+
+    let encoder = null;
+    try {
+      const muxer = new Mp4Muxer.Muxer({
+        target: new Mp4Muxer.ArrayBufferTarget(),
+        video: {
+          codec: "avc",
+          width: encW,
+          height: encH,
+        },
+        fastStart: "in-memory",
+      });
+
+      let encoderError = null;
+      encoder = new VideoEncoder({
+        output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+        error: (err) => {
+          encoderError = err;
+        },
+      });
+      encoder.configure(selectedConfig);
+
+      exportCanvas.width = encW;
+      exportCanvas.height = encH;
+
+      const totalFrames = Math.max(1, Math.floor(duration * fps));
+      const frameDurationUs = Math.round(1_000_000 / fps);
+
+      for (let i = 0; i < totalFrames; i++) {
+        if (exportCanceled) {
+          break;
+        }
+        if (encoderError) {
+          throw encoderError;
+        }
+
+        const t = i / fps;
+        await seekVideoTo(sampleVideo, t);
+
+        const filtered = processor.process(
+          sampleVideo,
+          encW,
+          encH,
+          filterEnabled ? activeFilter.code : 0,
+          filterEnabled ? 1.0 : 0.0
+        );
+
+        exportCtx.save();
+        if (mirrorEnabled) {
+          exportCtx.translate(encW, 0);
+          exportCtx.scale(-1, 1);
+        }
+        exportCtx.drawImage(filtered, 0, 0, encW, encH);
+        exportCtx.restore();
+        drawRetroTimestamp(exportCtx, encW, encH, true);
+
+        const frame = new VideoFrame(exportCanvas, {
+          timestamp: Math.round(t * 1_000_000),
+          duration: frameDurationUs,
+        });
+        encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+        frame.close();
+
+        // Backpressure guard so LG V30 RAM doesn't spike
+        while (encoder.encodeQueueSize > 8 && !exportCanceled) {
+          await new Promise((r) => setTimeout(r, 4));
+        }
+
+        if (i % 2 === 0 || i === totalFrames - 1) {
+          setExportProgress(((i + 1) / totalFrames) * 100, "빠른 MP4 변환 중...");
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
+
+      if (exportCanceled) {
+        clearPendingExport();
+        if (encoder.state !== "closed") encoder.close();
+        showToast("영상 변환을 취소했습니다");
+        return;
+      }
+
+      setExportProgress(100, "MP4 저장 중...");
+      await encoder.flush();
+      if (encoderError) throw encoderError;
+      encoder.close();
+      muxer.finalize();
+
+      clearPendingExport();
+      const blob = new Blob([muxer.target.buffer], { type: "video/mp4" });
+      const url = URL.createObjectURL(blob);
+      const filename = makeFilename("mp4");
+
+      addToGallery({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        type: "video",
+        url,
+        blob,
+        filename,
+        filterName: filterEnabled ? activeFilter.name : "기본",
+        createdAt: new Date(),
+        durationText: formatDuration(duration * 1000),
+      });
+
+      triggerDownload(url, filename);
+      showToast("필터 MP4 다운로드를 시작했습니다 (무음)");
+    } catch (err) {
+      console.warn("Fast WebCodecs export failed:", err);
+      clearPendingExport();
+      if (encoder && encoder.state !== "closed") {
+        try {
+          encoder.close();
+        } catch {
+          // Ignore close error
+        }
+      }
+      isFastExporting = false;
+      isRecording = false;
+      btnShutter.classList.remove("recording");
+      sampleVideo.loop = true;
+      if (videoExportBar) videoExportBar.classList.add("hidden");
+      if (videoBar) videoBar.classList.remove("hidden");
+      syncShutterModeUI();
+
+      const switchRealtime = await askFallbackToRealtime(
+        "빠른 MP4 변환 중 오류가 발생했습니다."
+      );
+      if (switchRealtime) {
+        startRecording();
+      } else {
+        recordExportFailure(exportMeta);
+      }
+      return;
+    } finally {
+      isFastExporting = false;
+      isRecording = false;
+      btnShutter.classList.remove("recording");
+      sampleVideo.loop = true;
+      if (videoExportBar) videoExportBar.classList.add("hidden");
+      if (videoBar) videoBar.classList.remove("hidden");
+      syncVideoPlayUI();
+      syncShutterModeUI();
+    }
   }
 
   function startRecording() {
@@ -830,6 +1124,10 @@
   }
 
   function stopRecording(canceled = false) {
+    if (isFastExporting) {
+      exportCanceled = true;
+      return;
+    }
     if (!isRecording || !mediaRecorder) return;
     exportCanceled = Boolean(canceled);
     isRecording = false;
@@ -966,8 +1264,7 @@
         height: 0,
       };
       mirrorEnabled = false;
-      btnMirror.classList.remove("active");
-      btnMirror.setAttribute("aria-pressed", "false");
+      setSwitchState(btnMirror, false);
 
       sampleVideo.onloadedmetadata = () => {
         const dur = Number.isFinite(sampleVideo.duration) ? sampleVideo.duration : 0;
@@ -1081,38 +1378,60 @@
   sampleVideo.addEventListener("play", syncVideoPlayUI);
   sampleVideo.addEventListener("pause", syncVideoPlayUI);
 
+  if (btnSettings && settingsModal) {
+    btnSettings.addEventListener("click", () => {
+      settingsModal.classList.remove("hidden");
+    });
+  }
+  if (btnCloseSettings && settingsModal) {
+    btnCloseSettings.addEventListener("click", () => {
+      settingsModal.classList.add("hidden");
+    });
+  }
+  if (settingsBackdrop && settingsModal) {
+    settingsBackdrop.addEventListener("click", () => {
+      settingsModal.classList.add("hidden");
+    });
+  }
+
   btnAutoDownload.addEventListener("click", () => {
     autoDownload = !autoDownload;
-    btnAutoDownload.classList.toggle("active", autoDownload);
-    btnAutoDownload.setAttribute("aria-pressed", String(autoDownload));
-    showToast(autoDownload ? "촬영 시 자동 다운로드 켜짐" : "자동 다운로드 꺼짐 (보관함에 저장)");
+    setSwitchState(btnAutoDownload, autoDownload);
+    showToast(autoDownload ? "촬영 시 자동 다운로드 켜짐" : "자동 다운로드 꺼짐");
   });
+
+  if (btnFastExport) {
+    btnFastExport.addEventListener("click", () => {
+      fastExportEnabled = !fastExportEnabled;
+      setSwitchState(btnFastExport, fastExportEnabled);
+      showToast(
+        fastExportEnabled
+          ? "빠른 MP4 변환 켜짐 (무음)"
+          : "실시간(1배속) 저장 모드"
+      );
+    });
+  }
 
   btnTimestamp.addEventListener("click", () => {
     timestampEnabled = !timestampEnabled;
-    btnTimestamp.classList.toggle("active", timestampEnabled);
-    btnTimestamp.setAttribute("aria-pressed", String(timestampEnabled));
+    setSwitchState(btnTimestamp, timestampEnabled);
     showToast(timestampEnabled ? "레트로 날짜 표시 켜짐" : "날짜 표시 꺼짐");
   });
 
   btnMic.addEventListener("click", () => {
     micEnabled = !micEnabled;
-    btnMic.classList.toggle("active", micEnabled);
-    btnMic.setAttribute("aria-pressed", String(micEnabled));
-    iconMicOn.classList.toggle("hidden", !micEnabled);
-    iconMicOff.classList.toggle("hidden", micEnabled);
+    setSwitchState(btnMic, micEnabled);
     if (stream) {
       stream.getAudioTracks().forEach((t) => {
         t.enabled = micEnabled;
       });
     }
-    showToast(micEnabled ? "녹음 마이크 켜짐" : "녹음 마이크 꺼짐 (무음)");
+    showToast(micEnabled ? "녹음 마이크 켜짐" : "녹음 마이크 꺼짐");
   });
 
   btnMirror.addEventListener("click", () => {
     mirrorEnabled = !mirrorEnabled;
-    btnMirror.classList.toggle("active", mirrorEnabled);
-    btnMirror.setAttribute("aria-pressed", String(mirrorEnabled));
+    setSwitchState(btnMirror, mirrorEnabled);
     showToast(mirrorEnabled ? "좌우 반전 켜짐" : "좌우 반전 꺼짐");
   });
 
@@ -1143,6 +1462,8 @@
     } else if (isVideoLoaded) {
       if (isRecording) {
         stopRecording(true);
+      } else if (fastExportEnabled) {
+        startFastExport();
       } else {
         startRecording();
       }
@@ -1228,7 +1549,11 @@
 
   // Init
   buildFilterStrip();
-  btnMic.classList.add("active");
+  setSwitchState(btnAutoDownload, autoDownload);
+  setSwitchState(btnFastExport, fastExportEnabled);
+  setSwitchState(btnTimestamp, timestampEnabled);
+  setSwitchState(btnMic, micEnabled);
+  setSwitchState(btnMirror, mirrorEnabled);
   syncShutterModeUI();
 
   // Detect tab crash / OOM reload from an interrupted video export
